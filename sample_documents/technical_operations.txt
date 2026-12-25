@@ -1,0 +1,6 @@
+# Deployments
+Production deployments happen on Tuesdays and Thursdays. Every deployment needs two code review approvals.
+# Incidents
+A severity 1 incident must be acknowledged within 15 minutes. The on-call rotation lasts one week.
+# Backups
+Databases are backed up every 6 hours and backups are kept for 35 days.
