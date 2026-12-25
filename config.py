@@ -9,3 +9,7 @@ TOP_K = int(os.getenv("TOP_K", 5))
 MAX_DISTANCE = float(os.getenv("MAX_DISTANCE", 0.75))  # cosine distance
 DB_DIR = os.getenv("DB_DIR", "data/chroma_db")
 MAX_MB = int(os.getenv("MAX_MB", 10))
+HISTORY_DB = os.getenv("HISTORY_DB", "data/history.db")
+RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", 90))  # 0 keeps chats forever
+API_URL = os.getenv("API_URL", "http://localhost:8000")
+APP_API_KEY = os.getenv("APP_API_KEY", "")  # optional shared secret for the REST API
