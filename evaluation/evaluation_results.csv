@@ -1,0 +1,11 @@
+question,expected,actual,source,location,result
+How many days per week can employees work from home?,3,not run: embedding model unavailable (ConnectError),,,BLOCKED
+What is the daily meal reimbursement limit?,40,not run: embedding model unavailable (ConnectError),,,BLOCKED
+How many days of annual leave do full-time employees get?,24,not run: embedding model unavailable (ConnectError),,,BLOCKED
+How often are databases backed up?,6 hours,not run: embedding model unavailable (ConnectError),,,BLOCKED
+Within how long must a severity 1 incident be acknowledged?,15 minutes,not run: embedding model unavailable (ConnectError),,,BLOCKED
+What are the standard working hours and the deployment days?,"9:30, Tuesday",not run: embedding model unavailable (ConnectError),,,BLOCKED
+How many of them can be carried forward?,8,not run: embedding model unavailable (ConnectError),,,BLOCKED
+What is the parental leave duration?,I don't know.,not run: embedding model unavailable (ConnectError),,,BLOCKED
+Who is the CEO of Northwind Labs?,I don't know.,not run: embedding model unavailable (ConnectError),,,BLOCKED
+What is the capital of Japan?,I don't know.,not run: embedding model unavailable (ConnectError),,,BLOCKED
