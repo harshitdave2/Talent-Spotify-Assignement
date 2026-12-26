@@ -10,4 +10,4 @@ RUN python -c "from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2 a
 COPY --chown=app:app . .
 EXPOSE 8000 8501
 # One worker only: ChromaDB is an embedded local store
-CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn api:app --host 127.0.0.1 --port 8000 & exec streamlit run app.py --server.port ${PORT:-8501} --server.address 0.0.0.0 --server.headless true"]
