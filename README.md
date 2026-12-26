@@ -1,3 +1,6 @@
+**Deployed project link**
+https://document-qanda-assistant-rag.onrender.com
+
 # Document Q&A Assistant (RAG)
 Ask questions about your own PDF and TXT files and get answers with sources, or exactly `I don't know.`
 Problem addressed: general chatbots guess; this answers only from retrieved passages.
