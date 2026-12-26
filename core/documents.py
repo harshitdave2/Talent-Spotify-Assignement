@@ -23,6 +23,7 @@ def pages(path, report):
         raise ValueError("Use a readable PDF of 1–300 pages.")
     total = int(match[1])
     root = path.parent
+    heading = ""
     for n in range(1, total + 1):
         report("extracting", n, total)
         flags = ["-f", str(n), "-l", str(n)]
@@ -37,7 +38,14 @@ def pages(path, report):
                      "-png", str(path), str(root / "scan")], 45)
             text = command(["tesseract", str(root / "scan.png"), "stdout", "-l", "eng"], 90)
         if text.strip():
-            yield n, "", [(s, 0) for s in split(" ".join(text.split()))]
+            body = " ".join(text.split())
+            # A heading orphaned at the bottom of the previous page can title this list.
+            context = heading if body.startswith(("•", "▪", "●")) else ""
+            orphan = re.search(r"(?:^|\d+\.\s+)([\w &-]{1,50} (?:highlights|features|overview))$", body, re.I)
+            heading = orphan[1] if orphan else ""
+            yield n, context, [(s, 0) for s in split(body)]
+        else:
+            heading = ""
 
 
 def split(text):

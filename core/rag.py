@@ -4,6 +4,10 @@ import config
 log = logging.getLogger(__name__)
 FALLBACK = "I don't know."
 SYSTEM = """You are a document-grounded question-answering assistant.
+Answer the specific question first. For a person or role, give the name and title in one sentence.
+For a bare product name, explain what it is and what it does in one or two sentences.
+For a metric, give its value, unit and relevant qualifier. Never dump a passage or unrelated bullets.
+Keep names and numerical precision intact. Use the language of the question.
 Answer exclusively using information present in the supplied document context.
 Do not use external knowledge. Do not guess.
 Do not invent names, dates, numbers, policies, or facts.
@@ -19,8 +23,9 @@ def groq_llm(system, user, json_mode=False):
     if not config.API_KEY:
         raise RuntimeError("GROQ_API_KEY is not set. Add it to .env")
     extra = {"response_format": {"type": "json_object"}} if json_mode else {}
-    r = Groq(api_key=config.API_KEY, timeout=30, max_retries=1).chat.completions.create(
-        model=config.MODEL, temperature=0, messages=[{"role": "system", "content": system},
+    with Groq(api_key=config.API_KEY, timeout=22, max_retries=1) as client:
+        r = client.chat.completions.create(
+            model=config.MODEL, temperature=0, messages=[{"role": "system", "content": system},
                                                      {"role": "user", "content": user}], **extra)
     return r.choices[0].message.content or ""
 
@@ -30,47 +35,31 @@ def numbers(text):
 def answer(store, question, history=(), llm=groq_llm):
     """history: earlier user questions only, never model answers."""
     query = question
-    if history:
+    if history and re.search(r"\b(it|its|they|them|their|he|she|his|her|this|that|those|these|former|latter)\b|^(?:how many|how much|why|when|where|what else|and)[ ?!.]*$", question, re.I):
         earlier = "\n".join(history[-3:])
         query = llm(REWRITE, f"Earlier questions:\n{earlier}\nLast question: {question}").strip() or question
     hits = store.search(query)
     result = {"answer": FALLBACK, "sources": [], "query": query}
     if not hits:
         return result
-    context = json.dumps([{"id": h["id"], "text": h["text"]} for h in hits])
+    labels = {str(i): h for i, h in enumerate(hits, 1)}
+    context = json.dumps([{"id": key, "filename": h["filename"], "text": h["text"]}
+                          for key, h in labels.items()], ensure_ascii=False)
     raw = llm(SYSTEM, f"Passages:\n{context}\n\nQuestion: {query}", json_mode=True)
     try:
         data = json.loads(raw)
-        text, cited = str(data["answer"]).strip(), set(data["sources"])
+        if not isinstance(data["answer"], str) or not isinstance(data["sources"], list):
+            return result
+        text, cited = data["answer"].strip(), {str(x) for x in data["sources"]}
     except (ValueError, KeyError, TypeError):
         log.warning("Rejected malformed model output")
         return result
-    used = [h for h in hits if h["id"] in cited]
+    if not cited.issubset(labels):
+        return result
+    used = [h for key, h in labels.items() if key in cited]
     if not text or text.lower().startswith("i don't know") or not used:
         return result
     if numbers(text) - numbers(" ".join(h["text"] for h in used) + " " + query):
         log.warning("Rejected answer with a number not found in evidence")
         return result
     return {"answer": text, "sources": used, "query": query}
-
-
-def excerpt_answer(store, question, reason):
-    """Show a verbatim sentence when generation is unavailable. Never infer an answer."""
-    from core.store import STOP
-    ignore = STOP | set("according document many much does did do from please tell about".split())
-
-    def tokens(text):
-        return set(re.findall(r"[^\W_]+", text.lower())) - ignore
-
-    terms = tokens(question)
-    candidates = []
-    for hit in store.search(question):
-        for sentence in re.split(r"(?<=[.!?])\s+|\n+", hit["text"]):
-            matched = terms & tokens(sentence)
-            if matched and len(matched) >= .5 * len(terms):
-                candidates.append((len(matched), sentence, hit))
-    result = {"answer": FALLBACK, "sources": [], "query": question}
-    if candidates:
-        _, sentence, hit = max(candidates, key=lambda candidate: candidate[0])
-        result.update(answer=f"{reason} Matching excerpt from the document:\n{sentence}", sources=[hit])
-    return result

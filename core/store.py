@@ -84,6 +84,8 @@ class Store:
                     report("storing", count, 0)
                     for part, vector in zip(batch, vectors, strict=True):
                         body = part.pop("text")
+                        if part["section"] and part["page"] and start == 0 and part is batch[0]:
+                            body = part["section"] + " " + body
                         part.update(chunk=count, filename=name, doc_id=doc)
                         db.execute("INSERT INTO rag_chunks VALUES (?,?,?,?,?,?)",
                                    (f"{doc}-{count}", name, doc, body, json.dumps(part),
@@ -109,6 +111,8 @@ class Store:
             else:
                 words = list(dict.fromkeys(t for t in re.findall(r"[^\W_]+", query.lower())
                                            if t not in STOP))[:32]
+                # Include joined product names such as "Example Cloud" / "ExampleCloud".
+                words += [a+b for a,b in zip(words, words[1:]) if len(a) > 2 and len(b) > 2]
                 if not words:
                     return []
                 if isinstance(db, Postgres):

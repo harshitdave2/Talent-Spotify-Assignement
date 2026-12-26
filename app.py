@@ -48,6 +48,9 @@ if st.session_state.get("chat_id") not in ids:
 chat_id = st.session_state.chat_id
 
 with st.sidebar:
+    mode = st.session_state.get("answer_mode", "")
+    if mode.startswith("local_"):
+        st.caption("Document-only mode · Groq unavailable")
     st.header("Chats")
     if st.button("New chat"):
         st.session_state.chat_id = call("POST", "/chats")["id"]
@@ -134,7 +137,8 @@ if q := st.chat_input("Ask about your documents"):
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents..."):
-                call("POST", f"/chats/{chat_id}/ask", json={"question": q})
+                result = call("POST", f"/chats/{chat_id}/ask", json={"question": q})
+                st.session_state.answer_mode = result["mode"]
             st.rerun()
         except ApiError as e:
             st.error(str(e))

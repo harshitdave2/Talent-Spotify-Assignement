@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field
 import config
 from core.jobs import Jobs, validate, LIMIT
 from core.history import History
-from core.rag import answer as rag_answer, groq_llm, excerpt_answer
+from core.rag import answer as rag_answer, groq_llm
+from core.extract import extract
 
 log = logging.getLogger("api")
 
@@ -135,24 +136,29 @@ def create_app(store=None, history=None, llm=None):
         if not q:
             raise HTTPException(422, "Question is empty")
         prior = app.state.history.questions(cid, 3)  # this chat's memory only
+        mode = "generated"
         try:
             res = rag_answer(app.state.store, q, prior, llm=app.state.llm)
         except Exception as e:
             log.error("Answer generation failed (%s)", type(e).__name__)
             status = getattr(e, "status_code", None)
             if status == 401 or (llm is None and not config.API_KEY):
-                res = excerpt_answer(app.state.store, q, "Groq authentication failed.")
+                mode = "local_auth"
             elif status == 429 or (status and status >= 500) or type(e).__name__ in (
                 "APIConnectionError", "APITimeoutError"
             ):
-                res = excerpt_answer(app.state.store, q, "Groq is temporarily unavailable.")
+                mode = "local_unavailable"
+            elif status in (400, 403, 404, 422):
+                mode = "local_model"
             else:
                 raise HTTPException(502, "Answer generation failed. Check the model or network.")
+            res = extract(app.state.store, q)
+        log.info("Answer mode=%s sources=%d", mode, len(res["sources"]))
         sources = [{"filename": s["filename"], "location": s["location"], "text": s["text"]}
                    for s in res["sources"]]
         app.state.history.add(cid, "user", q)
         app.state.history.add(cid, "assistant", res["answer"], sources)
-        return {"answer": res["answer"], "sources": sources, "query": res["query"]}
+        return {"answer": res["answer"], "sources": sources, "query": res["query"], "mode": mode}
 
     app.include_router(r)
     return app

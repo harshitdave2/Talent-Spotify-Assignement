@@ -1,8 +1,15 @@
 import os
 from dotenv import load_dotenv
 load_dotenv()
-API_KEY = os.getenv("GROQ_API_KEY", "")
-MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+def clean_key(raw):
+    key = raw.strip().strip("\"'").strip()
+    if key.lower().startswith("bearer "):
+        key = key[7:].strip()
+    return key
+
+
+API_KEY = clean_key(os.getenv("GROQ_API_KEY", ""))
+MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip().strip("\"'")
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", 700))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", 120))
 TOP_K = int(os.getenv("TOP_K", 5))
