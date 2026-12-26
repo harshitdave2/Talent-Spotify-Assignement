@@ -55,3 +55,15 @@ def test_groq_http_contract(monkeypatch):
     assert groq_llm(SYSTEM, "example", True) == "ok"
     assert "response_format" not in requests[0]
     assert requests[1]["response_format"] == {"type": "json_object"}
+
+
+def test_multi_sentence_answer_keeps_evidence(profile):
+    message = ("Alex Taylor is the Founder and CEO of ExampleCloud. "
+               "Taylor oversees product strategy.")
+
+    def generate(system, user, json_mode):
+        return json.dumps({"answer": message, "sources": ["1"]})
+
+    result = answer(profile, "Who is the CEO of Example Cloud?", llm=generate)
+    assert result["answer"] == message
+    assert result["sources"][0]["filename"] == "ExampleCloud_Profile.txt"
