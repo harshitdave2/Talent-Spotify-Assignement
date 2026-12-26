@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 WORKDIR /app
-RUN useradd -m app && mkdir -p data && chown app:app /app/data
+RUN useradd -m app && mkdir -p data && chown -R app:app /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 USER app
