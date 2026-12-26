@@ -1,9 +1,10 @@
-"""FastAPI backend. Run: uvicorn api:app  (use a single worker: ChromaDB is a local store)."""
+"""FastAPI backend. Run: uvicorn api:app  (use a single worker: one local job queue)."""
 import hmac, logging, os, threading
 from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 import config
+from core.jobs import Jobs, validate, LIMIT
 from core.history import History
 from core.rag import answer as rag_answer, groq_llm
 
@@ -27,11 +28,25 @@ def create_app(store=None, history=None, llm=None):
             removed = app.state.history.purge(config.RETENTION_DAYS)
             if removed:
                 log.info("Retention: removed %d old chats", removed)
-        yield
+        try:
+            yield
+        finally:
+            jobs.pool.shutdown(wait=True)
 
     app = FastAPI(title="Document Q&A Assistant API", lifespan=lifespan)
     app.state.store, app.state.history, app.state.llm = store, history, llm or groq_llm
     lock = threading.Lock()  # serialise index writes
+    jobs = Jobs(app, lock)
+
+    @app.middleware("http")
+    async def limit_upload(request, call_next):
+        from fastapi.responses import JSONResponse
+        if request.method == "POST" and request.url.path.rstrip("/") in ("/documents", "/jobs"):
+            size = request.headers.get("content-length", "")
+            if not size.isdecimal() or len(size) > 12 or int(size) > LIMIT + 65536:
+                return JSONResponse({"detail": "Missing length or upload too large."}, status_code=413)
+        return await call_next(request)
+
     r = APIRouter(dependencies=[Depends(auth)])
 
     def chat_or_404(cid):
@@ -50,8 +65,17 @@ def create_app(store=None, history=None, llm=None):
         docs = app.state.store.documents()
         return {"documents": docs, "chunks": sum(docs.values())}
 
+    @r.post("/jobs", status_code=202)
+    def enqueue(file: UploadFile = File(...)):
+        return jobs.submit(file)
+
+    @r.get("/jobs/{key}")
+    def status(key: str):
+        return jobs.get(key)
+
     @r.post("/documents")
     def upload(files: list[UploadFile] = File(...)):
+        validate(files)
         out = []
         for f in files:
             name = os.path.basename(f.filename or "")
@@ -62,6 +86,9 @@ def create_app(store=None, history=None, llm=None):
                 out.append({"filename": name, "status": "indexed" if n else "duplicate", "chunks": n})
             except ValueError as e:
                 out.append({"filename": name, "status": "error", "detail": str(e)})
+            except Exception as exc:
+                log.error("Index failed (%s)", type(exc).__name__)
+                out.append({"filename": name, "status": "error", "detail": "Indexing failed."})
         return out
 
     @r.delete("/documents/{name}")
@@ -111,7 +138,9 @@ def create_app(store=None, history=None, llm=None):
         try:
             res = rag_answer(app.state.store, q, prior, llm=app.state.llm)
         except Exception as e:
-            log.exception("Answer generation failed")
+            log.error("Answer generation failed (%s)", type(e).__name__)
+            if getattr(e, "status_code", None) == 401 or (llm is None and not config.API_KEY):
+                raise HTTPException(502, "Groq authentication failed. Check GROQ_API_KEY in Render.")
             raise HTTPException(502, f"Answer generation failed ({type(e).__name__}). "
                                      "Check the API key, model, network or rate limit.")
         sources = [{"filename": s["filename"], "location": s["location"], "text": s["text"]}

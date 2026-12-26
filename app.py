@@ -1,4 +1,7 @@
 """Streamlit client for the FastAPI backend (start the API first: uvicorn api:app)."""
+import time
+import os
+from urllib.parse import quote
 import httpx
 import streamlit as st
 import config
@@ -64,26 +67,56 @@ with st.sidebar:
     st.divider()
     st.header("Documents")
     files = st.file_uploader("Upload PDF or TXT", type=["pdf", "txt"], accept_multiple_files=True)
-    if st.button("Process documents", disabled=not files):
-        with st.spinner("Processing..."):
-            results = call("POST", "/documents",
-                           files=[("files", (f.name, f.getvalue(), "application/octet-stream")) for f in files])
-        for r in results:
-            if r["status"] == "indexed":
-                st.success(f"{r['filename']}: {r['chunks']} chunks")
-            elif r["status"] == "duplicate":
-                st.info(f"{r['filename']}: already indexed")
-            else:
-                st.error(f"{r['filename']}: {r['detail']}")
+    if os.getenv("RENDER") and not os.getenv("RAG_DATABASE_URL") and not os.getenv("RAG_DISK"):
+        st.warning("Temporary storage. A restart can erase documents and chats.")
+    st.caption(f"Up to 5 files, {config.MAX_MB} MiB total. Documents and chats are shared.")
+    pending = st.session_state.setdefault("pending", {})
+    if st.button("Process documents", disabled=not files or bool(pending)):
+        if len(files) > 5 or sum(f.size for f in files) > config.MAX_MB * 1024**2:
+            st.error("Too many files or combined size too large.")
+        else:
+            for f in files:
+                try:
+                    f.seek(0)
+                    job = call("POST", "/jobs", files={"file": (f.name, f, "application/octet-stream")})
+                    pending[job["id"]] = f.name
+                except ApiError as exc:
+                    st.error(f"{f.name}: {exc}")
+    for key, filename in list(pending.items()):
+        progress = st.empty()
+        deadline = time.monotonic() + 180
+        while True:
+            try:
+                job = call("GET", f"/jobs/{key}")
+            except ApiError as exc:
+                progress.error(str(exc))
+                pending.pop(key)
+                break
+            stage = job["status"]
+            if stage in ("completed", "failed"):
+                pending.pop(key)
+                if stage == "failed":
+                    progress.error(f"{filename}: {job['detail']}")
+                elif job["chunks"]:
+                    progress.success(f"{filename}: {job['chunks']} chunks")
+                else:
+                    progress.info(f"{filename}: already indexed")
+                break
+            suffix = f" · page {job['current']}/{job['total']}" if job["total"] else ""
+            progress.info(f"{filename}: {stage}{suffix}")
+            if time.monotonic() >= deadline:
+                st.button("Refresh job status", key=key)
+                break
+            time.sleep(1)
     info = call("GET", "/documents")
     st.metric("Indexed documents", len(info["documents"]))
     st.metric("Indexed chunks", info["chunks"])
     for name, n in info["documents"].items():
         st.text(f"{name} ({n} chunks)")
         if st.button("Remove", key=f"rm-{name}"):
-            call("DELETE", f"/documents/{name}")
+            call("DELETE", f"/documents/{quote(name, safe='')}")
             st.rerun()
-    if st.button("Clear vector database"):
+    if st.button("Clear document index"):
         call("DELETE", "/documents")
         st.rerun()
 

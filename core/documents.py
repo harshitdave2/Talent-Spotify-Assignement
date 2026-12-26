@@ -1,42 +1,88 @@
-import io, re
-from pypdf import PdfReader
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def command(args, timeout=20):
+    # Bound malformed PDFs and OCR in child processes, including decompressed output.
+    if sys.platform.startswith("linux"):
+        args = ["prlimit", "--as=201326592", "--fsize=16777216", "--"] + args
+    try:
+        return subprocess.run(args, check=True, timeout=timeout, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL).stdout.decode("utf8", "replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("PDF or OCR failed. Check the file, password, size and installed tools.") from exc
+
+
+def pages(path, report):
+    info = command(["pdfinfo", str(path)])
+    match = re.search(r"^Pages:\s+(\d+)", info, re.M)
+    if not match or not 1 <= int(match[1]) <= 300:
+        raise ValueError("Use a readable PDF of 1–300 pages.")
+    total = int(match[1])
+    root = path.parent
+    for n in range(1, total + 1):
+        report("extracting", n, total)
+        flags = ["-f", str(n), "-l", str(n)]
+        dest = root / "page.txt"
+        command(["pdftotext", *flags, "-enc", "UTF-8", str(path), str(dest)])
+        if dest.stat().st_size > 500000:
+            raise ValueError("Too much text on one page.")
+        text = dest.read_text(encoding="utf8").strip()
+        if not text:
+            report("ocr", n, total)
+            command(["pdftocairo", *flags, "-singlefile", "-scale-to", "1500", "-gray",
+                     "-png", str(path), str(root / "scan")], 45)
+            text = command(["tesseract", str(root / "scan.png"), "stdout", "-l", "eng"], 90)
+        if text.strip():
+            yield n, "", [(s, 0) for s in split(" ".join(text.split()))]
+
+
+def split(text):
+    return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
+
+
+def blocks(path, name, report):
+    if not path.stat().st_size:
+        raise ValueError("File is empty.")
+    if name.lower().endswith(".pdf"):
+        yield from pages(path, report)
+    elif name.lower().endswith(".txt"):
+        section, units, length = "", [], 0
+        with path.open("rb") as src:
+            for no, raw in enumerate(src, 1):
+                if len(raw) > 250000 or b"\0" in raw:
+                    raise ValueError("Invalid or oversized text line.")
+                try:
+                    line = raw.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    line = raw.decode("cp1252", "replace")
+                if line.startswith("#") or length >= 32000 or len(units) >= 2000:
+                    if units:
+                        yield None, section, units
+                    units, length = [], 0
+                if line.startswith("#"):
+                    section = line.lstrip("# ").strip()[:200]
+                else:
+                    units.extend((s, no) for s in split(line))
+                    length += len(raw)
+        if units:
+            yield None, section, units
+    else:
+        raise ValueError("Only PDF and TXT files are supported.")
+
 
 def load(name, data):
-    """Return blocks of (page_or_None, section, [(sentence, line_no)])."""
-    if not data:
-        raise ValueError(f"{name} is empty")
-    split = lambda t: [s for s in re.split(r"(?<=[.!?])\s+", t.strip()) if s]
-    ext = name.lower().rsplit(".", 1)[-1]
-    blocks = []
-    if ext == "pdf":
-        try:
-            pages = [p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages]
-        except Exception as e:
-            raise ValueError(f"Cannot read PDF {name}: {e}") from e
-        for n, text in enumerate(pages, 1):
-            units = [(s, 0) for s in split(" ".join(text.split()))]
-            if units:
-                blocks.append((n, "", units))
-    elif ext == "txt":
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("cp1252", errors="replace")
-        section, units = "", []
-        for no, line in enumerate(text.splitlines(), 1):
-            if line.startswith("#"):
-                if units:
-                    blocks.append((None, section, units))
-                section, units = line.lstrip("# ").strip(), []
-            else:
-                units += [(s, no) for s in split(line)]
-        if units:
-            blocks.append((None, section, units))
-    else:
-        raise ValueError("Only PDF and TXT files are supported")
-    if not blocks:
-        raise ValueError(f"No extractable text in {name} (scanned PDFs need OCR, which is not supported)")
-    return blocks
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "input"
+        path.write_bytes(data)
+        result = list(blocks(path, name, lambda *args: None))
+        if not result:
+            raise ValueError("No extractable text.")
+        return result
+
 
 def chunk(blocks, size=700, overlap=120):
     """Pack whole sentences; chunks never cross a page or section."""

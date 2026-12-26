@@ -1,7 +1,7 @@
 """Persistent chat history (SQLite). Each chat keeps its own memory: follow-up
 questions are resolved only from earlier questions of the same chat."""
-import json, os, sqlite3, time, uuid
-from contextlib import contextmanager
+import json, time, uuid
+from core.db import database
 import config
 
 DEFAULT_TITLE = "New chat"
@@ -18,20 +18,11 @@ CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id);
 class History:
     def __init__(self, path=None):
         self.path = path or config.HISTORY_DB
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         with self._db() as db:
             db.executescript(SCHEMA)
 
-    @contextmanager
     def _db(self):
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        try:
-            with db:  # commit or roll back
-                yield db
-        finally:
-            db.close()
+        return database(self.path)
 
     def create(self):
         now, cid = time.time(), uuid.uuid4().hex

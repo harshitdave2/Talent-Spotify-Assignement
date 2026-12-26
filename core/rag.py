@@ -19,7 +19,7 @@ def groq_llm(system, user, json_mode=False):
     if not config.API_KEY:
         raise RuntimeError("GROQ_API_KEY is not set. Add it to .env")
     extra = {"response_format": {"type": "json_object"}} if json_mode else {}
-    r = Groq(api_key=config.API_KEY, timeout=30, max_retries=3).chat.completions.create(
+    r = Groq(api_key=config.API_KEY, timeout=30, max_retries=1).chat.completions.create(
         model=config.MODEL, temperature=0, messages=[{"role": "system", "content": system},
                                                      {"role": "user", "content": user}], **extra)
     return r.choices[0].message.content or ""

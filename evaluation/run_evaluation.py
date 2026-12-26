@@ -4,6 +4,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from core.store import Store
 from core.rag import answer, FALLBACK
+import os
+os.environ.pop("RAG_DATABASE_URL", None)  # evaluate in an isolated local index
 
 # question, expected keywords (comma separated), expected sources, earlier questions
 CASES = [
