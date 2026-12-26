@@ -73,3 +73,5 @@ POST /jobs accepts one multipart file under the field file and returns HTTP 202 
 
 ### Persistence
 Set RAG_DATABASE_URL as a Render secret to a dedicated PostgreSQL database with permission to create tables and indexes. Use TLS for external connections. The application creates its schema on startup. Leave the variable unset for SQLite. On paid Render with a writable disk mounted at /app/data, set RAG_DISK=1 to acknowledge the mount. The flag alone provides no storage. Render Free loses local files on restart, redeploy or spin-down. Switching storage does not migrate prior data. Keep production database settings out of tests and evaluation.
+
+When Groq authentication fails or the service is unavailable, the app can return a labeled verbatim excerpt and its citation. This mode does not synthesize answers or resolve follow-up questions. Replace GROQ_API_KEY in Render if authentication fails.

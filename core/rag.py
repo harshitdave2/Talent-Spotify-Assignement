@@ -52,3 +52,25 @@ def answer(store, question, history=(), llm=groq_llm):
         log.warning("Rejected answer with a number not found in evidence")
         return result
     return {"answer": text, "sources": used, "query": query}
+
+
+def excerpt_answer(store, question, reason):
+    """Show a verbatim sentence when generation is unavailable. Never infer an answer."""
+    from core.store import STOP
+    ignore = STOP | set("according document many much does did do from please tell about".split())
+
+    def tokens(text):
+        return set(re.findall(r"[^\W_]+", text.lower())) - ignore
+
+    terms = tokens(question)
+    candidates = []
+    for hit in store.search(question):
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", hit["text"]):
+            matched = terms & tokens(sentence)
+            if matched and len(matched) >= .5 * len(terms):
+                candidates.append((len(matched), sentence, hit))
+    result = {"answer": FALLBACK, "sources": [], "query": question}
+    if candidates:
+        _, sentence, hit = max(candidates, key=lambda candidate: candidate[0])
+        result.update(answer=f"{reason} Matching excerpt from the document:\n{sentence}", sources=[hit])
+    return result

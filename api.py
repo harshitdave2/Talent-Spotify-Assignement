@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 import config
 from core.jobs import Jobs, validate, LIMIT
 from core.history import History
-from core.rag import answer as rag_answer, groq_llm
+from core.rag import answer as rag_answer, groq_llm, excerpt_answer
 
 log = logging.getLogger("api")
 
@@ -139,10 +139,15 @@ def create_app(store=None, history=None, llm=None):
             res = rag_answer(app.state.store, q, prior, llm=app.state.llm)
         except Exception as e:
             log.error("Answer generation failed (%s)", type(e).__name__)
-            if getattr(e, "status_code", None) == 401 or (llm is None and not config.API_KEY):
-                raise HTTPException(502, "Groq authentication failed. Check GROQ_API_KEY in Render.")
-            raise HTTPException(502, f"Answer generation failed ({type(e).__name__}). "
-                                     "Check the API key, model, network or rate limit.")
+            status = getattr(e, "status_code", None)
+            if status == 401 or (llm is None and not config.API_KEY):
+                res = excerpt_answer(app.state.store, q, "Groq authentication failed.")
+            elif status == 429 or (status and status >= 500) or type(e).__name__ in (
+                "APIConnectionError", "APITimeoutError"
+            ):
+                res = excerpt_answer(app.state.store, q, "Groq is temporarily unavailable.")
+            else:
+                raise HTTPException(502, "Answer generation failed. Check the model or network.")
         sources = [{"filename": s["filename"], "location": s["location"], "text": s["text"]}
                    for s in res["sources"]]
         app.state.history.add(cid, "user", q)

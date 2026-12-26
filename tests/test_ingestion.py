@@ -71,4 +71,9 @@ def test_auth_error(tmp_path):
         cid = client.post("/chats").json()["id"]
         client.post("/documents", files={"files": ("sample.txt", b"Saturn rings")})
         r = client.post(f"/chats/{cid}/ask", json={"question": "Saturn"})
-        assert r.status_code == 502 and "GROQ_API_KEY" in r.text and "sensitive" not in r.text
+        assert r.status_code == 200 and "Groq authentication failed" in r.text
+        assert "sensitive" not in r.text and r.json()["answer"].endswith("Saturn rings")
+        assert r.json()["sources"][0]["filename"] == "sample.txt"
+        unknown = client.post(f"/chats/{cid}/ask", json={"question": "Jupiter"})
+        assert unknown.json()["answer"] == "I don't know."
+        assert not unknown.json()["sources"]
